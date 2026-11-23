@@ -9,6 +9,8 @@ end
 
 vim.filetype.add({
   extension = {
+    caddyfile = "caddyfile",
+    Caddyfile = "caddyfile",
     cshtml = "razor",
     env = "env",
     d2 = function()
@@ -22,9 +24,11 @@ vim.filetype.add({
     razor = "razor",
   },
   filename = {
+    Caddyfile = "caddyfile",
     [".env"] = "env",
   },
   pattern = {
+    ["Caddyfile%..+"] = "caddyfile",
     -- `.env.local`, `.env.production`, `.env.example`, …
     ["^%.env%..+"] = "env",
   },
