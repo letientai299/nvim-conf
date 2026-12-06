@@ -27,6 +27,9 @@ return {
             if ft ~= "markdown" and ft ~= "markdown.mdx" and ft ~= "quarto" then
               return true
             end
+            if require("lib.oxfmt").has_config(ctx.dirname) then
+              return false
+            end
             local fc = require("lib.fallback_config")
             return not fc.has_project_config(
               require("lib.rumdl").fallback_spec,

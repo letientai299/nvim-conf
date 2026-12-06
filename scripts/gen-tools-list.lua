@@ -80,6 +80,7 @@ local function main()
   -- Scan lib files with tool declarations
   for _, path in ipairs({
     root .. "/lua/lib/prettier.lua",
+    root .. "/lua/lib/oxfmt.lua",
     root .. "/lua/lib/biome.lua",
   }) do
     local content = read_file(path)

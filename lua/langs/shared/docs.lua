@@ -8,17 +8,23 @@ function M.markdown(bufnr)
     tools = {
       { bin = "marksman", mise = "marksman" },
       require("lib.prettier").tool(),
+      require("lib.oxfmt").tool(),
       rumdl.tool(),
     },
     lsp = { "marksman", "rumdl" },
     formatter_fts = { "markdown", "markdown.mdx", "quarto" },
     formatter_defs = {
+      oxfmt = {
+        condition = function(_, ctx)
+          return require("lib.oxfmt").has_config(ctx.dirname)
+        end,
+      },
       rumdl_fix = {
         command = "rumdl",
         args = function(_, ctx)
           local args = { "check", "--fix", "--fail-on", "never" }
           if not fc.has_project_config(rumdl.fallback_spec, ctx.dirname) then
-            -- Prettier owns wrapping without project rules.
+            -- The formatter owns wrapping without project rules.
             vim.list_extend(args, { "--unfixable", "MD013" })
           end
           vim.list_extend(args, fc.flags(rumdl.fallback_spec, ctx.dirname))
@@ -28,7 +34,7 @@ function M.markdown(bufnr)
         stdin = false,
       },
     },
-    formatters = { "prettier", "rumdl_fix" },
+    formatters = { "oxfmt", "prettier", "rumdl_fix" },
   })
 
   if not bufnr or not vim.api.nvim_buf_is_valid(bufnr) then
