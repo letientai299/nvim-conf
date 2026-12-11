@@ -102,16 +102,17 @@ local function directory_buffer_path(bufnr)
     return nil
   end
 
-  local bufname = vim.api.nvim_buf_get_name(bufnr)
-  if bufname == "" or bufname:find("://", 1, true) then
+  local raw = vim.api.nvim_buf_get_name(bufnr)
+  if raw == "" or raw:find("://", 1, true) then
     return nil
   end
 
-  if vim.fn.isdirectory(bufname) == 0 then
+  local bufname = require("lib.git_root").buf_path(bufnr)
+  if bufname == "" or vim.fn.isdirectory(bufname) == 0 then
     return nil
   end
 
-  return vim.fn.fnamemodify(bufname, ":p")
+  return bufname
 end
 
 local function open_directory_with_oil(bufnr)
@@ -139,6 +140,12 @@ local function open_directory_with_oil(bufnr)
       local path = directory_buffer_path(bufnr)
       if path then
         lazy_require("oil").open(path)
+        if
+          vim.api.nvim_buf_is_valid(bufnr)
+          and bufnr ~= vim.api.nvim_get_current_buf()
+        then
+          vim.api.nvim_buf_delete(bufnr, { force = true })
+        end
       end
     end
 
@@ -171,8 +178,9 @@ function M.restore_search()
 end
 
 function M.git_root()
-  local cwd = vim.fn.getcwd()
-  local file = vim.bo.buftype == "" and vim.api.nvim_buf_get_name(0) or ""
+  local git_root = require("lib.git_root")
+  local cwd = git_root.logical_cwd()
+  local file = vim.bo.buftype == "" and git_root.buf_path(0) or ""
   local now = vim.uv.now()
   if
     root_cache
@@ -282,6 +290,76 @@ local function register_icon_column()
   })
 end
 
+local function preserve_symlink_urls()
+  local git_root = require("lib.git_root")
+  local oil = require("oil")
+  local files = require("oil.adapters.files")
+  local fs = require("oil.fs")
+  local util = require("oil.util")
+
+  local function has_trailing_sep(p)
+    return vim.endswith(p, "/") or (fs.is_windows and vim.endswith(p, "\\"))
+  end
+
+  local orig_get_url = oil.get_url_for_path
+  oil.get_url_for_path = function(dir, use_oil_parent)
+    if dir and not util.parse_url(dir) then
+      local norm = git_root.normalize_path(dir)
+      if has_trailing_sep(dir) and not vim.endswith(norm, "/") then
+        norm = norm .. "/"
+      end
+      return orig_get_url(norm, use_oil_parent)
+    end
+    if not dir and vim.bo.filetype ~= "netrw" and vim.bo.buftype == "" then
+      local buf_path = git_root.buf_path(0)
+      if buf_path ~= "" then
+        return oil.get_buffer_parent_url(buf_path, use_oil_parent)
+      end
+    end
+    return orig_get_url(dir, use_oil_parent)
+  end
+
+  -- Keep symlink segments instead of calling fs_realpath.
+  files.normalize_url = function(url, callback)
+    local scheme, path = util.parse_url(url)
+    assert(path, "oil url missing path")
+
+    if fs.is_windows then
+      if path == "/" then
+        return callback(url)
+      elseif path:match("^/%u$") then
+        return callback(url .. "/")
+      end
+    end
+
+    local raw_os_path = fs.posix_to_os_path(path)
+    local trailing_sep = has_trailing_sep(raw_os_path)
+    local os_path = git_root.normalize_path(raw_os_path)
+    vim.uv.fs_stat(
+      os_path,
+      vim.schedule_wrap(function(_, stat)
+        local is_directory
+        if stat then
+          is_directory = stat.type == "directory"
+        elseif trailing_sep then
+          is_directory = true
+        else
+          local filetype =
+            vim.filetype.match({ filename = vim.fs.basename(os_path) })
+          is_directory = filetype == nil
+        end
+
+        if is_directory then
+          local norm_path = util.addslash(fs.os_to_posix_path(os_path))
+          callback(scheme .. norm_path)
+        else
+          callback(os_path)
+        end
+      end)
+    )
+  end
+end
+
 return {
   { "refractalize/oil-git-status.nvim", lazy = true },
   {
@@ -292,7 +370,16 @@ return {
       {
         [[<C-\>]],
         function()
-          M.save_search_and_open(vim.fn.expand("%:p:h"))
+          local path = require("lib.git_root").buf_path(0)
+          local dir
+          if path == "" then
+            dir = vim.fn.expand("%:p:h")
+          elseif vim.startswith(vim.api.nvim_buf_get_name(0), "oil://") then
+            dir = path
+          else
+            dir = vim.fs.dirname(path)
+          end
+          M.save_search_and_open(dir)
         end,
         desc = "Oil: current file's directory",
       },
@@ -306,6 +393,7 @@ return {
     },
     opts = function()
       return {
+        default_file_explorer = false,
         columns = base_columns,
         win_options = {
           colorcolumn = "0",
@@ -399,6 +487,7 @@ return {
       end
       set_filetype_highlights()
       require("oil").setup(opts)
+      preserve_symlink_urls()
 
       if interactive then
         local on_load = require("lib.lazy_ondemand").on_load

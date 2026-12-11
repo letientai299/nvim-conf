@@ -214,8 +214,10 @@ else
   })
 end
 
+local git_root = require("lib.git_root")
+
 vim.api.nvim_create_user_command("GitRoot", function()
-  local root = vim.fs.root(0, ".git")
+  local root = git_root.find(0) or vim.fs.root(git_root.logical_cwd(), ".git")
   if root then
     vim.fn.chdir(root)
     vim.notify(root)
@@ -228,15 +230,20 @@ if vim.g.git_root_auto == nil then
   vim.g.git_root_auto = true
 end
 
+local function is_local_oil_buffer(buf)
+  return vim.api.nvim_buf_is_valid(buf)
+    and vim.startswith(vim.api.nvim_buf_get_name(buf), "oil://")
+end
+
 local function auto_git_root(buf)
   if not vim.g.git_root_auto then
     return
   end
   local is_file, name = is_normal_file_buffer(buf)
-  if not is_file or name == "" then
+  if (not is_file or name == "") and not is_local_oil_buffer(buf) then
     return
   end
-  local root = vim.fs.root(vim.fs.dirname(name), ".git")
+  local root = git_root.find(buf)
   if root and (root ~= vim.fn.getcwd() or vim.fn.haslocaldir() ~= 1) then
     vim.cmd.lcd({ args = { root } })
   end
@@ -247,6 +254,13 @@ vim.api.nvim_create_user_command("GitRootAuto", function()
   auto_git_root(vim.api.nvim_get_current_buf())
   vim.notify("GitRootAuto: " .. (vim.g.git_root_auto and "on" or "off"))
 end, { desc = "Toggle window-local cd to the current file's git root" })
+
+vim.api.nvim_create_autocmd({ "BufAdd", "BufNew", "BufReadPre" }, {
+  group = augroup,
+  callback = function(args)
+    git_root.buf_path(args.buf)
+  end,
+})
 
 vim.api.nvim_create_autocmd("BufEnter", {
   group = augroup,
