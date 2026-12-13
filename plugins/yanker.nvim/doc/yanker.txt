@@ -36,9 +36,10 @@ oil.nvim keymaps and normal-buffer keymaps.
 `require("yanker").buffer()`                              *yanker.buffer()*
     Yank the whole current buffer's content to the clipboard.
 
-`require("yanker").diagnostic()`                      *yanker.diagnostic()*
+`require("yanker").diagnostic([path])`                *yanker.diagnostic()*
     Yank diagnostics on the current line as `path:line: message [code]`
-    formatted text to the clipboard.
+    formatted text to the clipboard. {path} overrides the buffer name
+    (e.g. a symlink-preserving logical path); defaults to |yanker.buf_path()|.
 
 `require("yanker").relpath(target, base)`                *yanker.relpath()*
     Compute a relative path from {base} to {target}, including `../`

@@ -1,7 +1,16 @@
+-- Prefer the logical (symlink-preserving) path over the resolved true path that
+-- nvim_buf_get_name returns after :lcd rewrites the bufname.
+local function buf_path()
+  local path = require("lib.git_root").buf_path(0)
+  if path ~= "" then
+    return path
+  end
+  return require("yanker").buf_path()
+end
+
 local function yank(method)
   return function()
-    local y = require("yanker")
-    y[method](y.buf_path())
+    require("yanker")[method](buf_path())
   end
 end
 
@@ -22,7 +31,7 @@ return {
     {
       "<Leader>yd",
       function()
-        require("yanker").diagnostic()
+        require("yanker").diagnostic(buf_path())
       end,
       desc = "Copy diagnostic with path:line",
     },

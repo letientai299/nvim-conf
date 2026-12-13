@@ -88,8 +88,9 @@ function M.buffer()
 end
 
 --- Yank diagnostics on the current line with path:line format.
-function M.diagnostic()
-  local path = M.buf_path()
+--- `path` overrides the buffer name (e.g. a symlink-preserving logical path).
+function M.diagnostic(path)
+  path = path or M.buf_path()
   if not path then
     return
   end

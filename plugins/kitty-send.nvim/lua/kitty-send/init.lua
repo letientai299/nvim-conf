@@ -222,8 +222,15 @@ end
 --- @param opts table  User-command callback options.
 --- @return string? ref
 local function this_ref(opts)
-  local name = vim.api.nvim_buf_get_name(0)
-  if name == "" or vim.bo.buftype ~= "" then
+  if vim.bo.buftype ~= "" then
+    return nil
+  end
+  -- Prefer the logical (symlink-preserving) path so the git-root-relative ref
+  -- resolves against the symlinked repo, not the true path's repo. Falls back
+  -- to the resolved bufname when lib.git_root isn't on the runtimepath.
+  local ok, git_root = pcall(require, "lib.git_root")
+  local name = ok and git_root.buf_path(0) or vim.api.nvim_buf_get_name(0)
+  if name == "" then
     return nil
   end
   local ref = require("yanker").git_relpath(name)
