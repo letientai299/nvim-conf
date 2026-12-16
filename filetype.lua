@@ -9,6 +9,7 @@ end
 
 vim.filetype.add({
   extension = {
+    als = "alloy",
     caddyfile = "caddyfile",
     Caddyfile = "caddyfile",
     cshtml = "razor",
@@ -20,6 +21,7 @@ vim.filetype.add({
         end
     end,
     mdx = "mdx",
+    qnt = "quint",
     log = "log",
     razor = "razor",
   },
