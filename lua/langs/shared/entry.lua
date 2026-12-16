@@ -81,10 +81,17 @@ function M.setup(key, bufnr, opts)
     end
 
     if tools then
-      require("lib.lang_registry").add_tools(vim.bo[bufnr].filetype, tools)
+      require("lib.lang_registry").add_tools(
+        vim.bo[bufnr].filetype,
+        tools,
+        opts.on_tools_ready
+      )
       require("tool-installer").ensure(tools, function()
         if vim.api.nvim_buf_is_valid(bufnr) then
           lsp.reattach(bufnr)
+          if opts.on_tools_ready then
+            opts.on_tools_ready(bufnr)
+          end
         end
       end)
     end

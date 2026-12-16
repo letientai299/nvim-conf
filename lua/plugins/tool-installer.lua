@@ -39,6 +39,10 @@ local function tool_install(opts)
   require("tool-installer").ensure(tools, function()
     if vim.api.nvim_buf_is_valid(buf) then
       require("lib.lsp").reattach(buf)
+      require("lib.lang_registry").notify_tools_ready(
+        buf,
+        { force = opts.bang }
+      )
     end
   end, { force = opts.bang })
 end
@@ -65,6 +69,7 @@ return {
       catalog = {
         go = { bin = "go", mise = "go" },
         node = { bin = "node", mise = "node" },
+        pnpm = { bin = "pnpm", mise = "pnpm" },
         rust = { bin = "cargo", mise = "rust" },
         dotnet = { bin = "dotnet", mise = "dotnet" },
         ["7zip"] = { bin = "7zz", mise = "aqua:ip7z/7zip" },

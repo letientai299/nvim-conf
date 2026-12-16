@@ -3,6 +3,7 @@ local M = {
   formatters_by_ft = {},
   linters_by_ft = {},
   tools_by_ft = {}, ---@type table<string, tool-installer.Tool[]>
+  tools_ready_by_ft = {}, ---@type table<string, (fun(bufnr: integer))[]>
 }
 
 local function listify(value)
@@ -61,8 +62,28 @@ end
 
 ---@param ft string
 ---@param tools tool-installer.Tool[]
-function M.add_tools(ft, tools)
+---@param on_ready? fun(bufnr: integer)
+function M.add_tools(ft, tools, on_ready)
   M.tools_by_ft[ft] = tools
+  if on_ready then
+    local cbs = M.tools_ready_by_ft[ft] or {}
+    if not vim.tbl_contains(cbs, on_ready) then
+      cbs[#cbs + 1] = on_ready
+    end
+    M.tools_ready_by_ft[ft] = cbs
+  end
+end
+
+---@param bufnr integer
+---@param opts? { force?: boolean }
+function M.notify_tools_ready(bufnr, opts)
+  local cbs = M.tools_ready_by_ft[vim.bo[bufnr].filetype]
+  if not cbs then
+    return
+  end
+  for _, cb in ipairs(cbs) do
+    cb(bufnr, opts)
+  end
 end
 
 --- All registered tools, deduplicated by bin.
