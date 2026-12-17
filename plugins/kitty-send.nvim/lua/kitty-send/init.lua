@@ -143,6 +143,72 @@ local function sibling_panes(listen_on, self_id)
   return {}
 end
 
+local function send_text_frame(match, text, bracketed_paste)
+  local cmd = {
+    cmd = "send-text",
+    version = { 0, 26, 0 },
+    no_response = true,
+    kitty_window_id = tonumber(vim.env.KITTY_WINDOW_ID),
+    payload = {
+      match = match,
+      data = "base64:" .. vim.base64.encode(text),
+      bracketed_paste = bracketed_paste,
+    },
+  }
+  return "\27P@kitty-cmd" .. vim.json.encode(cmd) .. "\27\\"
+end
+
+local function write_unix_socket(path, data)
+  local pipe = vim.uv.new_pipe(false)
+  if not pipe then
+    return false, "could not create socket handle"
+  end
+
+  local done = false
+  local sock_err = nil
+  local function finish(err)
+    if done then
+      return
+    end
+    sock_err = err
+    done = true
+    if not pipe:is_closing() then
+      pipe:close()
+    end
+  end
+
+  local target = path:sub(1, 1) == "@" and ("\0" .. path:sub(2)) or path
+  pipe:connect(target, function(connect_err)
+    if connect_err then
+      finish("kitty socket connect failed: " .. connect_err)
+      return
+    end
+    pipe:write(data, function(write_err)
+      if write_err then
+        finish("kitty socket write failed: " .. write_err)
+        return
+      end
+      pipe:shutdown(function(shutdown_err)
+        finish(
+          shutdown_err and ("kitty socket shutdown failed: " .. shutdown_err)
+            or nil
+        )
+      end)
+    end)
+  end)
+
+  if not vim.wait(5000, function()
+    return done
+  end, 5) then
+    finish("kitty socket timed out")
+  end
+
+  if sock_err then
+    return false, sock_err
+  end
+  return true
+end
+
 --- Deliver text to a pane as a bracketed paste, then (when `submit` is set) a
 --- carriage return so the final line is executed in a shell or REPL.
 ---
@@ -168,17 +234,36 @@ local function send_text(listen_on, id, text, submit)
     text = text:gsub("[\r\n]+$", "")
   end
   local match = "id:" .. id
-  local paste = remote(listen_on, {
-    "send-text",
-    "--match",
-    match,
-    "--bracketed-paste",
-    "auto",
-    "--stdin",
-  }, { stdin = text, text = true })
-  if paste.code ~= 0 then
-    return false,
-      (paste.stderr ~= "" and paste.stderr or "kitty @ send-text failed")
+  -- Direct socket avoids kitten --stdin trailing empty EOF frame.
+  local unix_path = not vim.env.KITTY_RC_PASSWORD
+    and listen_on:match("^unix:(.+)$")
+  if unix_path then
+    if text ~= "" then
+      local ok, err =
+        write_unix_socket(unix_path, send_text_frame(match, text, "auto"))
+      if not ok then
+        return false, err
+      end
+    end
+    if not submit then
+      return true
+    end
+    return write_unix_socket(unix_path, send_text_frame(match, "\r", "disable"))
+  end
+
+  if text ~= "" then
+    local paste = remote(listen_on, {
+      "send-text",
+      "--match",
+      match,
+      "--bracketed-paste",
+      "auto",
+      "--stdin",
+    }, { stdin = text, text = true })
+    if paste.code ~= 0 then
+      return false,
+        (paste.stderr ~= "" and paste.stderr or "kitty @ send-text failed")
+    end
   end
   if not submit then
     return true

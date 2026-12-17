@@ -1,9 +1,37 @@
 vim.opt.rtp:prepend(vim.fn.getcwd() .. "/plugins/kitty-send.nvim")
-vim.env.KITTY_LISTEN_ON = "unix:test"
+local sock_path = "/tmp/kitty-send-test-" .. vim.fn.getpid() .. ".sock"
+pcall(vim.uv.fs_unlink, sock_path)
+local server = assert(vim.uv.new_pipe(false))
+assert(server:bind(sock_path))
+local frames = {}
+local sent = {}
+assert(server:listen(16, function(err)
+  assert(not err, err)
+  local client = assert(vim.uv.new_pipe(false))
+  assert(server:accept(client))
+  local chunks = {}
+  client:read_start(function(read_err, chunk)
+    assert(not read_err, read_err)
+    if chunk then
+      chunks[#chunks + 1] = chunk
+      return
+    end
+    client:close()
+    local raw = table.concat(chunks)
+    for body in raw:gmatch("\27P@kitty%-cmd([^\27]+)\27\\") do
+      local decoded = vim.json.decode(body)
+      frames[#frames + 1] = decoded
+      local b64 = decoded.payload.data:match("^base64:(.*)$")
+      assert(b64, "Expected base64 send-text payload")
+      sent[#sent + 1] = vim.base64.decode(b64)
+    end
+  end)
+end))
+vim.env.KITTY_LISTEN_ON = "unix:" .. sock_path
 vim.env.KITTY_WINDOW_ID = "1"
 local original_system = vim.system
 local original_select = vim.ui.select
-local selected, sent, activated, errors = {}, {}, {}, {}
+local selected, activated, errors = {}, {}, {}
 local missing, fail, plain, cancel = false, false, false, false
 local processes = { { pid = 123, cmdline = { "tmux", "-L", "test" } } }
 vim.notify = function(msg, level)
@@ -76,9 +104,24 @@ local plugin = require("kitty-send")
 plugin.send({})
 assert(#selected == 0, "Tmux used a list picker")
 assert(
+  vim.wait(1000, function()
+    return #sent == 2
+  end, 5),
+  "Timed out waiting for socket frames"
+)
+assert(
   activated[1] == "%2" and sent[1] == "print('hello')" and sent[2] == "\r",
   "Wrong pane or payload"
 )
+assert(
+  frames[1].cmd == "send-text"
+    and frames[1].payload.bracketed_paste == "auto"
+    and frames[2].payload.bracketed_paste == "disable",
+  "Wrong bracketed paste mode"
+)
+for _, f in ipairs(frames) do
+  assert(f.payload.data ~= "base64:", "Unexpected empty EOF frame")
+end
 plugin.send({ bang = true })
 assert(#selected == 0 and activated[2] == "%2", "Bang lost tmux target")
 missing = true
@@ -86,6 +129,12 @@ plugin.send({ bang = true })
 assert(activated[3] == "%1", "Stale target fallback failed")
 missing = false
 cancel = true
+assert(
+  vim.wait(1000, function()
+    return #sent == 6
+  end, 5),
+  "Timed out waiting for bang frames"
+)
 local count = #sent
 plugin.send({ fargs = { "2" } })
 assert(#sent == count, "Cancellation sent input")
@@ -96,10 +145,17 @@ assert(#sent == count and #errors == 1, "Selection failure sent input")
 fail = false
 plain = true
 plugin.send({ fargs = { "2" } })
-assert(#sent == count + 2, "Plain Kitty delivery failed")
+assert(
+  vim.wait(1000, function()
+    return #sent == count + 2
+  end, 5),
+  "Plain Kitty delivery failed"
+)
 plugin.setup({ picker = "select" })
 plugin.send({})
 assert(selected[#selected] == "Send to Kitty pane:", "Kitty picker missing")
+server:close()
+pcall(vim.uv.fs_unlink, sock_path)
 vim.system = original_system
 vim.ui.select = original_select
 print("Kitty send tests passed")
